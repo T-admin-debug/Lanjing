@@ -1,0 +1,5 @@
+{
+  "version": 2, "active_id": "acc_1", "listen": "0.0.0.0:18765",
+  "feishu_webhook": "", "feishu_secret": "", "feishu_notify": false,
+  "auth_password": "admin", "approve_enabled": false, "accounts": []
+}

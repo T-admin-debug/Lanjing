@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>蓝鲸快信 · 自动打卡工具</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family:"Microsoft YaHei",system-ui,sans-serif; margin:0; color:#222; min-height:100vh;
+         background:#f4f7fb; }
+  /* 顶栏：纯色，无渐变无阴影 */
+  header { background:#4a90e2; color:#fff; padding:15px 24px; font-size:22px; font-weight:600;
+           letter-spacing:0; }
+  header small { font-weight:400; opacity:.85; font-size:13px; margin-left:10px; }
+  /* 页签栏：朴素白底 */
+  .tabs { display:flex; align-items:center; background:#fff;
+          border-bottom:1px solid #d5dce5;
+          padding:0 max(24px, calc((100vw - 1280px)/2)); }
+  .tab { padding:13px 22px; cursor:pointer; border-bottom:2px solid transparent; color:#555;
+         font-size:16px; }
+  .tab:hover { color:#4a90e2; }
+  .tab.active { color:#4a90e2; border-bottom-color:#4a90e2; font-weight:600; }
+  /* 内容区：居中，统一宽度（表格够用、表单不空旷） */
+  .page { display:none; padding:22px max(24px, calc((100vw - 1280px)/2)); }
+  .page.active { display:block; }
+  /* 登录页卡片紧凑：760px，控件铺满，表单协调 */
+  #p1 .card { max-width:760px; }
+  #p1 input, #p1 select { max-width:none; }
+  /* 卡片：白底细边框，小圆角 */
+  .card { background:#fff; border:1px solid #e4ebf2; border-radius:8px; box-shadow:0 1px 3px rgba(74,144,226,.06);
+          padding:18px 22px; margin-bottom:14px; }
+  .card h3 { margin:0 0 15px; font-size:15px; color:#333; border-left:3px solid #4a90e2;
+             padding-left:10px; line-height:1.3; display:flex; align-items:center; }
+  .card h3 .h3-btn { margin-left:auto; }
+
+  /* 统一表单行：label 固定宽度 + 左对齐，控件 flex 自适应填满剩余宽度 */
+  .row { display:flex; align-items:center; margin:9px 0; }
+  .row > label.field { flex:0 0 88px; text-align:left; margin-right:10px; color:#4a5568; font-size:14px; }
+  input, select { padding:6px 9px; border:1px solid #d0dae5; border-radius:6px; font-size:14px;
+                  height:34px; width:100%; max-width:520px; background:#fff; }
+  input:focus, select:focus { outline:none; border-color:#4a90e2; }
+  input:read-only { background:#f5f6f8; color:#888; }
+  /* 控件占据整行剩余空间 */
+  .row > input, .row > select { flex:1 1 auto; min-width:0; }
+  .ctrl { display:flex; align-items:center; gap:12px; flex:1 1 auto; min-width:0; }
+  .ctrl > input, .ctrl > select { flex:1 1 auto; min-width:0; }
+
+  button { display:inline-flex; align-items:center; justify-content:center; padding:0 15px;
+           border:1px solid #4a90e2; border-radius:6px; background:#4a90e2;
+           color:#fff; font-size:14px; cursor:pointer; height:34px; line-height:1;
+           white-space:nowrap; }
+  button:hover { background:#3578c5; }
+  button:disabled { background:#b8bec7; border-color:#b8bec7; cursor:not-allowed; }
+  .row > button + button { margin-left:8px; }
+  button.ghost { background:#f5f6f8; border-color:#bcc6d2; color:#444; }
+  button.ghost:hover { background:#e9ecf0; }
+  button.green { background:#3a8b5f; border-color:#3a8b5f; }
+  button.green:hover { background:#2f7450; }
+  button.sm { padding:0 11px; height:28px; font-size:13px; }
+
+  /* 两列栅格等分，每列控件填满该列剩余宽度 */
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; column-gap:24px; }
+  .grid2 .row > label.field { flex-basis:88px; }
+  .grid2 .row > input, .grid2 .row > select { flex:1 1 auto; min-width:0; max-width:260px; }
+  .req { color:#e53e3e; margin-right:2px; }
+  .param-note { font-size:12px; color:#a0aec0; margin-left:6px; white-space:nowrap; }
+  /* 状态徽章 */
+  .badge { display:inline-block; background:#eaf3fd; color:#3578c5; padding:3px 10px; border:1px solid #cfe0f4; border-radius:12px; font-size:12px; font-weight:600; margin-left:10px; vertical-align:middle; }
+  /* 日期/时间控件与文本框统一字体、高度 */
+  input[type=date], input[type=time] { font-family:inherit; font-size:14px; height:36px; padding:7px 10px; color:#222; }
+  /* 单次任务行的控件固定宽度，不被 flex 拉伸 */
+  .once-ctrl { flex:0 0 auto !important; width:auto; }
+  select.once-ctrl { width:130px !important; }
+  input.once-ctrl { max-width:none; }
+  #onceDate.once-ctrl { width:150px !important; }
+  #onceAt.once-ctrl { width:120px !important; }
+  /* 位置查询 */
+  .place-search { background:#f7fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 12px; margin:10px 0; }
+  .place-search .row { margin:4px 0; }
+  .place-results { margin:8px 0 4px 98px; max-height:200px; overflow:auto; border:1px solid #cbd5e0; border-radius:5px; background:#fff; }
+  .place-item { padding:8px 12px; border-bottom:1px solid #edf2f7; cursor:pointer; font-size:13px; }
+  .place-item:hover { background:#ebf8ff; }
+  .place-item:last-child { border-bottom:none; }
+  .place-item .pname { color:#2d3748; font-weight:600; }
+  .place-item .paddr { color:#718096; font-size:12px; margin-left:8px; }
+  .place-item .pcoord { color:#a0aec0; font-size:11px; font-family:Consolas,monospace; margin-left:8px; }
+
+  .log { background:#1a1f26; color:#7fc99a; padding:12px; border:1px solid #2a3038; border-radius:3px; height:280px; overflow:auto; font-family:Consolas,monospace; font-size:12px; white-space:pre-wrap; line-height:1.6; }
+  .hint { color:#718096; font-size:12px; margin-top:14px; padding-left:98px; }
+  .project-row { margin:18px 0 6px; }
+  .project-detail-row { margin:0 0 18px; }
+  .proj-detail { display:block; margin-left:98px; max-width:520px; background:#f7fafc; border:1px solid #e2e8f0; border-radius:5px; padding:8px 12px; font-family:Consolas,monospace; font-size:12px; color:#4a5568; line-height:1.7; }
+  .proj-detail div { display:flex; }
+  .proj-detail b { color:#2b6cb0; font-weight:600; flex:0 0 44px; }
+  select#project_id { font-size:13px; }
+  .check-row { display:flex; gap:32px; margin:12px 0; }
+  .check-row label { display:flex; align-items:center; gap:8px; color:#4a5568; font-size:14px; cursor:pointer; }
+  .check-row input[type=checkbox] { width:16px; height:16px; }
+
+  /* 当前账号提示 */
+  .current-account { margin-left:auto; display:flex; align-items:center; padding:5px 12px; color:#3578c5; font-size:13px; font-weight:600; white-space:nowrap; background:#eaf3fd; border:1px solid #cfe0f4; border-radius:14px; }
+  /* 账号管理表格 */
+  .acct-table { width:100%; border-collapse:collapse; font-size:13px; table-layout:fixed; }
+  .acct-table th, .acct-table td { padding:10px 8px; border-bottom:1px solid #e2e8f0; text-align:left; vertical-align:middle; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .acct-table th { color:#444; font-weight:600; background:#eef1f5; white-space:nowrap; }
+  .acct-table tr.active-acct { background:#eef5fd; }
+  .acct-table tbody tr:hover { background:#f7f9fb; }
+  .acct-table input[type=checkbox] { width:16px; height:16px; margin:0; }
+  .acct-table .acct-ops { white-space:nowrap; }
+  .acct-table .acct-ops button + button { margin-left:5px; }
+  /* 账号表格列宽：全部用百分比，缩窗口时等比收缩，地点列占最大比例 */
+  .acct-table th:nth-child(1) { width:7%; }
+  .acct-table th:nth-child(2) { width:6%; }
+  .acct-table th:nth-child(3) { width:9%; }
+  .acct-table th:nth-child(4) { width:8%; }
+  .acct-table th:nth-child(5) { width:8%; }
+  .acct-table th:nth-child(6) { width:auto; }
+  .acct-table th:nth-child(7) { width:4%; text-align:center; }
+  .acct-table th:nth-child(8) { width:5%; }
+  .acct-table th:nth-child(9) { width:18%; }
+  .acct-table .acct-ops button { padding:0 8px; }
+  .acct-table td:nth-child(7) { text-align:center; }
+  /* 打卡记录弹窗 */
+  .modal-mask { display:none; position:fixed; inset:0; background:rgba(0,0,0,.35); z-index:100; align-items:center; justify-content:center; }
+  .modal-mask.show { display:flex; }
+  .modal { background:#fff; border:1px solid #d9e0e8; border-radius:4px; width:min(760px,92vw); max-height:80vh; display:flex; flex-direction:column; }
+  .modal h3 { margin:0; padding:14px 18px; background:#eef1f5; border-bottom:1px solid #d9e0e8; font-size:15px; color:#333; display:flex; align-items:center; }
+  .modal h3 button { margin-left:auto; }
+  .modal-body { padding:12px 18px; overflow:auto; }
+  .hist-row { display:flex; gap:10px; padding:7px 4px; border-bottom:1px solid #edf0f4; font-size:13px; align-items:center; }
+  .hist-row .ht { color:#666; font-family:Consolas,monospace; flex:0 0 140px; }
+  .hist-row .hw { color:#333; font-weight:600; flex:0 0 80px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .hist-row .hk { color:#4a90e2; flex:0 0 44px; }
+  .hist-row .hs { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .hist-row .hid { color:#aaa; flex:0 0 120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
+  /* 登录认证层 */
+  #authMask { position:fixed; inset:0; background:#f4f7fb; z-index:9999; display:flex; align-items:center; justify-content:center; }
+  #authMask.hide { display:none; }
+  .auth-box { background:#fff; border:1px solid #e4ebf2; border-radius:8px; box-shadow:0 1px 3px rgba(74,144,226,.08);
+              width:360px; padding:28px 30px; }
+  .auth-box h2 { margin:0 0 6px; font-size:20px; color:#2d3748; text-align:center; }
+  .auth-box .sub { margin:0 0 20px; font-size:13px; color:#a0aec0; text-align:center; }
+  .auth-box input { width:100%; margin:8px 0; height:38px; }
+  .auth-box button { width:100%; margin-top:12px; height:38px; }
+  .auth-err { color:#e53e3e; font-size:13px; min-height:18px; text-align:center; }
+</style>
+</head>
+<body>
+<div id="authMask">
+  <div class="auth-box">
+    <h2>蓝鲸快信 · 自动打卡工具</h2>
+    <p class="sub">请输入访问密码</p>
+    <input id="authPwd" type="password" placeholder="请输入访问密码" onkeydown="if(event.key==='Enter')doAuthLogin()">
+    <div class="auth-err" id="authErr"></div>
+    <button class="green" onclick="doAuthLogin()">登 录</button>
+  </div>
+</div>
+<header>蓝鲸快信 · 自动打卡工具</header>
+<div class="tabs">
+  <div class="tab active" data-p="p0">账号管理</div>
+  <div class="tab" data-p="p1">登录与账号</div>
+  <div class="tab" data-p="p2">参数设置</div>
+  <div class="tab" data-p="p3">打卡与日志</div>
+  <div class="tab" data-p="p4">审批工单</div>
+  <div class="current-account" id="currentAccountTip" style="margin-left:auto">当前账号：--</div>
+  <div class="current-account" id="loginUserTip" style="margin-left:8px;background:#eaf3fd;color:#3578c5">登录用户：管理员</div>
+  <div style="margin-left:12px;display:flex;align-items:center;gap:6px">
+    <button class="ghost sm" onclick="changePassword()" title="修改访问密码">改密码</button>
+    <button class="ghost sm" onclick="doLogout()" title="退出登录">退出</button>
+  </div>
+</div>
+
+<!-- 账号管理 -->
+<div class="page active" id="p0">
+  <div class="card">
+    <h3>账号列表 <span style="margin-left:auto;display:flex;gap:8px"><button class="sm" onclick="verifyAll()">验证登录状态</button><button class="green sm" onclick="addAccount()">+ 添加账号</button></span></h3>
+    <table class="acct-table">
+      <thead>
+        <tr>
+          <th>标签</th><th>姓名</th><th>手机</th><th>Token</th><th title="签到/签退时间">打卡时间</th><th>地点</th><th title="是否参与自动打卡">自动</th><th>状态</th><th>操作</th>
+        </tr>
+      </thead>
+      <tbody id="accountRows"></tbody>
+    </table>
+    <div class="hint" style="padding-left:0">勾选「自动打卡」决定该账号是否参与每日自动守护；「切换为当前」决定其他页签操作哪个账号。点 Token 可验证单个账号登录状态（<span style="color:#38a169">●</span>有效 / <span style="color:#e53e3e">●</span>失效）。</div>
+  </div>
+  <div class="card">
+    <h3>飞书通知 <span style="margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:400"><input type="checkbox" id="feishuNotify" checked style="width:16px;height:16px"> 开启</span></h3>
+    <div class="row"><label class="field">Webhook：</label><input id="feishuWebhook" placeholder="飞书群机器人 webhook 地址，留空则不发送" style="max-width:640px"></div>
+    <div class="row"><label class="field">签名密钥：</label><input id="feishuSecret" type="password" placeholder="如机器人开启了签名校验，填入密钥；否则留空" style="max-width:640px"></div>
+    <div class="row"><label class="field"></label><button class="green" onclick="saveFeishu()">保存通知设置</button> <button class="ghost" onclick="testFeishu()">发送测试消息</button></div>
+    <div class="hint" style="padding-left:0">在飞书群「设置 → 群机器人 → 添加自定义机器人」获取 Webhook。若创建时设置了签名校验（安全设置），把密钥填到上面。开启后签到/签退成功或失败都会推送消息。</div>
+  </div>
+</div>
+
+<!-- 登录 -->
+<div class="page" id="p1">
+  <div class="card">
+    <h3>短信验证码登录</h3>
+    <div class="row"><label class="field">手机号：</label><div class="ctrl"><input id="phone" placeholder="输入手机号"><button id="btnCode" onclick="sendCode()">发送验证码</button></div></div>
+    <div class="row"><label class="field">验证码：</label><input id="smscode" placeholder="短信验证码"></div>
+    <div class="row"><label class="field">CID(可选)：</label><input id="cid" placeholder="推送 clientid，可留空"></div>
+    <div class="row"><label class="field">UUID(可选)：</label><input id="uuid" placeholder="设备 deviceId，可留空"></div>
+    <div class="row"><label class="field"></label><button class="green" onclick="doLogin()">登录</button></div>
+  </div>
+  <div class="card">
+    <h3>或手动粘贴 Token</h3>
+    <div class="row"><label class="field">Token：</label><div class="ctrl"><input id="manualToken" placeholder="bwToken" class="wide"><button onclick="setToken()">使用此 Token</button></div></div>
+  </div>
+  <div class="card">
+    <h3>账号信息 <button class="ghost sm h3-btn" onclick="refreshAccount()">刷新</button></h3>
+    <div class="row"><label class="field">姓名：</label><input id="u_name" readonly></div>
+    <div class="row"><label class="field">手机号：</label><input id="u_phone" readonly></div>
+    <div class="row"><label class="field">员工号：</label><input id="u_emp" readonly></div>
+    <div class="row"><label class="field">部门：</label><input id="u_dept" readonly></div>
+    <div class="row"><label class="field">公司：</label><input id="u_company" readonly></div>
+    <div class="row"><label class="field">Token：</label><input id="u_token" readonly></div>
+  </div>
+</div>
+
+<!-- 参数 -->
+<div class="page" id="p2">
+  <div class="card">
+    <h3>打卡参数 <span class="param-note"><span class="req">*</span> 必填</span></h3>
+    <div class="grid2">
+      <div class="row"><label class="field"><span class="req">*</span>打卡类型：</label><select id="attendance_type"><option value="1">项目打卡</option><option value="0">日常打卡</option></select></div>
+      <div class="row"><label class="field">考勤组：</label><input id="clock_in_group" placeholder="默认 1"></div>
+    </div>
+    <div class="row project-row"><label class="field"><span class="req">*</span>项目：</label><div class="ctrl"><select id="project_id" onchange="onProjectChange()"><option value="">-- 请先拉取项目列表 --</option></select><button onclick="fetchProjects()">拉取项目列表</button></div></div>
+    <div class="project-detail-row" id="projectDetail" style="display:none"><div class="proj-detail" id="projDetailText"></div></div>
+    <div class="grid2">
+      <div class="row"><label class="field" title="项目类型，选项目时自动带出">项目类型：</label><input id="project_type" placeholder="选项目自动带出"></div>
+      <div class="row"><label class="field" title="SOW标记：0=普通项目无需选任务；1=项目绑定了任务需选任务。选项目时自动带出">sowFlag：</label><input id="sow_flag" placeholder="0=普通项目(自动带出)"></div>
+    </div>
+    <div class="row"><label class="field" title="项目任务ID：仅当 sowFlag=1 时，从项目任务列表选一个任务填这里；sowFlag=0 时留空即可">任务ID：</label><input id="task_id" placeholder="sowFlag=1 时才需要，一般留空"></div>
+    <div class="row"><label class="field"><span class="req">*</span>地点文字：</label><input id="location_text" class="wide" placeholder="打卡地点描述"></div>
+    <div class="place-search">
+      <div class="row"><label class="field">位置查询：</label><div class="ctrl">
+        <input id="placeKw" placeholder="输入地点关键字，如 万谷硅巷" style="width:260px">
+        <input id="placeCity" placeholder="城市码(默认315南京)" style="width:150px">
+        <button class="green" onclick="searchPlace()">搜索</button>
+      </div></div>
+      <div id="placeResults" class="place-results" style="display:none"></div>
+    </div>
+    <div class="grid2">
+      <div class="row"><label class="field">纬度：</label><input id="latitude"></div>
+      <div class="row"><label class="field">经度：</label><input id="longitude"></div>
+      <div class="row"><label class="field"><span class="req">*</span>签到时间：</label><input id="in_time" placeholder="如 08:30"></div>
+      <div class="row"><label class="field"><span class="req">*</span>签退时间：</label><input id="out_time" placeholder="如 18:00"></div>
+      <div class="row"><label class="field">重试次数：</label><input id="retry" placeholder="5（网络失败最多重试次数）"></div>
+      <div class="row"><label class="field">重试间隔：</label><input id="retry_interval" placeholder="60秒（每次重试间隔）"></div>
+    </div>
+    <div class="row"><label class="field">工作内容：</label><input id="job_content" class="wide" placeholder="签退用，可空"></div>
+    <div class="row"><label class="field">交付物：</label><input id="deliverables" class="wide" placeholder="签退用，可空"></div>
+    <div class="row"><label class="field">交付物状态：</label><input id="deliverables_status" class="wide" placeholder="签退用，可空"></div>
+    <div class="row"><label class="field"></label><div class="ctrl"><button class="green" onclick="saveConfig()">保存配置</button><button class="ghost" onclick="loadConfig()">重新载入</button></div></div>
+    <div class="hint"><span class="req">*</span> 为必填项：打卡类型、项目、地点文字、签到/签退时间（自动打卡需要）。其余保持默认即可。签到/签退时间决定守护每天自动打卡的时刻。</div>
+  </div>
+</div>
+
+<!-- 打卡 -->
+<div class="page" id="p3">
+  <div class="card">
+    <h3>操作</h3>
+    <div class="check-row">
+      <label><input type="checkbox" id="dryRun" checked> 演练模式(不发送)</label>
+      <label><input type="checkbox" id="force"> 忽略窗口守卫</label>
+      <label><input type="checkbox" id="showAllDays"> 显示全部日期</label>
+    </div>
+    <div class="row">
+      <button onclick="doStatus()">查看今日状态</button>
+      <button onclick="doPunch('in')">签到(上班)</button>
+      <button onclick="doPunch('out')">签退(下班)</button>
+      <button class="ghost" onclick="showHistory()">打卡记录</button>
+    </div>
+  </div>
+  <div class="card">
+    <h3>自动打卡守护 <span id="watchBadge" class="badge">未运行</span></h3>
+    <div class="hint" style="padding-left:0;margin-top:0;margin-bottom:10px">
+      按各账号「参数设置」里的时间自动签到/签退，每天每类打一次，到点后 0~5 分钟内随机触发。各账号时间可在「参数设置」页查看。
+    </div>
+    <div class="row">
+      <button class="green" onclick="watchStart()">启动自动打卡</button>
+      <button class="ghost" onclick="watchStop()">停止</button>
+    </div>
+    <div class="log" id="watchLog" style="height:180px">守护日志：尚未启动。\n</div>
+  </div>
+  <div class="card">
+    <h3>单次定时打卡 <span id="onceBadge" class="badge">未设定</span></h3>
+    <div class="hint" style="padding-left:0;margin-top:0;margin-bottom:10px">
+      单独设一次打卡（可选任意日期），到点自动打一次后作废，不影响上面的每日守护。适合临时补一次签到/签退；到点后 0~5 分钟内随机触发。
+    </div>
+    <div class="row">
+      <label class="field">类型：</label>
+      <div class="ctrl">
+        <select id="onceKind" class="once-ctrl"><option value="out">签退(下班)</option><option value="in">签到(上班)</option></select>
+        <input id="onceDate" type="date" class="once-ctrl" title="日期，默认今天">
+        <input id="onceAt" type="time" class="once-ctrl" title="时刻">
+        <button class="green" onclick="onceStart()">设定</button>
+        <button class="ghost" onclick="onceCancel()">取消</button>
+      </div>
+    </div>
+    <div class="hint" id="onceInfo" style="padding-left:98px">当前无单次任务。设日期+时刻后，会在该时刻起 0~5 分钟内随机打卡一次。</div>
+  </div>
+  <div class="card">
+    <h3>运行日志</h3>
+    <div class="log" id="logArea">就绪。\n</div>
+  </div>
+</div>
+
+<!-- 审批工单 -->
+<div class="page" id="p4">
+  <div class="card">
+    <h3>自动审批 <span style="margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:400"><input type="checkbox" id="approveMaster" style="width:16px;height:16px" onchange="toggleApproveMaster(this.checked)"> 总开关</span></h3>
+    <div class="hint" style="padding-left:0;margin-top:0;margin-bottom:10px">
+      开启总开关并勾选参与审批的账号（需有审批权限）。系统每天 10:00 和 20:00 各扫描一次待审批，按审批单提交时间延迟 5~20 分钟自动通过（仅在 9:00-23:00 内生效，只点通过、绝不拒绝）。审批独立于自动打卡，关掉自动打卡不影响审批。
+    </div>
+    <div class="row" style="margin-bottom:6px"><label class="field" style="color:#666">审批账号：</label><span class="badge" id="approveAcctCount">0 个已启用</span></div>
+    <table class="acct-table">
+      <thead><tr><th>标签</th><th>姓名</th><th>手机</th><th style="width:80px;text-align:center">参与审批</th><th>状态</th></tr></thead>
+      <tbody id="approveAccounts"></tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h3>审批队列 <span id="approveBadge" class="badge">待审批 0</span><span style="margin-left:auto;display:flex;gap:6px"><button class="sm" onclick="scanApproveNow()">立即扫描</button><button class="ghost sm" onclick="refreshApproveStatus()">刷新</button></span></h3>
+    <div class="hint" id="approveInfo" style="padding-left:0">当前无待审批任务。</div>
+  </div>
+  <div class="card">
+    <h3>已办记录 <button class="ghost sm" style="margin-left:auto" onclick="loadApproveDone()">刷新</button></h3>
+    <div class="hint" style="padding-left:0;margin-top:0;margin-bottom:8px">已审批完成的补卡工单（来自服务端"我已完成"列表，最多20条）。</div>
+    <div id="approveDoneList" style="font-size:13px;color:#4a5568">点击「刷新」加载已办记录。</div>
+  </div>
+  <div class="card">
+    <h3>审批日志</h3>
+    <div class="log" id="approveLog" style="height:200px">尚无审批记录。\n</div>
+  </div>
+</div>
+
+<!-- 打卡记录弹窗 -->
+<div class="modal-mask" id="histModal">
+  <div class="modal">
+    <h3>打卡记录 <button class="ghost sm" onclick="closeHistory()">关闭</button></h3>
+    <div class="modal-body" id="histBody">加载中…</div>
+  </div>
+</div>
+
+<div class="modal-mask" id="pwdModal">
+  <div class="modal" style="width:400px">
+    <h3>修改访问密码 <button class="ghost sm" onclick="closePwdModal()">关闭</button></h3>
+    <div class="modal-body">
+      <div class="row"><label class="field">原密码：</label><input id="pwdOld" type="password" placeholder="请输入原密码"></div>
+      <div class="row"><label class="field">新密码：</label><input id="pwdNew" type="password" placeholder="请输入新密码"></div>
+      <div class="row"><label class="field">确认：</label><input id="pwdNew2" type="password" placeholder="请再次输入新密码"></div>
+      <div class="auth-err" id="pwdErr" style="text-align:left;min-height:20px;margin-top:6px"></div>
+      <div class="row" style="margin-top:8px"><label class="field"></label><button class="green" onclick="submitChangePassword()">确认修改</button></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let countdown = 0;
+let projects = [];
+let currentAccountId = ''; // 当前激活账号 id，所有账号相关接口都携带它
+const verifyState = {}; // 账号登录状态验证结果 id -> {valid,code,message}
+let currentAccounts = []; // 当前账号列表缓存（供守护状态刷新用）
+
+function log(msg){
+  const t = new Date().toLocaleTimeString('zh-CN',{hour12:false});
+  $('logArea').textContent += '['+t+'] '+msg+'\n';
+  $('logArea').scrollTop = $('logArea').scrollHeight;
+}
+// 多行块共用一个时间戳，内部行原样输出（用于对齐表格）
+function logBlock(lines){
+  const t = new Date().toLocaleTimeString('zh-CN',{hour12:false});
+  $('logArea').textContent += '['+t+']\n'+lines.join('\n')+'\n';
+  $('logArea').scrollTop = $('logArea').scrollHeight;
+}
+// 右填充到指定宽度（按中文字符算 2 格）
+function padEndCN(s, width){
+  s = String(s==null?'':s);
+  let w = 0;
+  for(const ch of s){ w += /[\u4e00-\u9fa5]/.test(ch) ? 2 : 1; }
+  return s + ' '.repeat(Math.max(0, width - w));
+}
+
+// 页签切换
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  document.querySelectorAll('.page').forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  $(t.dataset.p).classList.add('active');
+});
+
+async function api(path, method, body){
+  const opt = {method: method||'GET'};
+  if(body){ opt.headers={'Content-Type':'application/json'}; opt.body=JSON.stringify(body); }
+  const r = await fetch(path, opt);
+  if(r.status===401){ showAuth(); return {ok:false, unauthorized:true}; }
+  return await r.json();
+}
+
+// ---- Web 访问认证 ----
+function showAuth(){ $('authMask').classList.remove('hide'); }
+async function doAuthLogin(){
+  const pwd = $('authPwd').value;
+  const r = await fetch('/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pwd})});
+  let j; try{ j=await r.json(); }catch(e){ j={ok:false,error:'登录失败'}; }
+  if(j.ok){ $('authErr').textContent=''; $('authMask').classList.add('hide'); initApp(); }
+  else { $('authErr').textContent=j.error||'密码错误'; }
+}
+async function doLogout(){
+  await fetch('/auth/logout',{method:'POST'});
+  location.reload();
+}
+function changePassword(){
+  $('pwdOld').value=''; $('pwdNew').value=''; $('pwdNew2').value=''; $('pwdErr').textContent='';
+  $('pwdModal').classList.add('show');
+}
+function closePwdModal(){ $('pwdModal').classList.remove('show'); }
+async function submitChangePassword(){
+  const oldP = $('pwdOld').value;
+  const newP = $('pwdNew').value;
+  const newP2 = $('pwdNew2').value;
+  const err = $('pwdErr');
+  if(!oldP){ err.textContent='请输入原密码'; return; }
+  if(!newP){ err.textContent='请输入新密码'; return; }
+  if(newP !== newP2){ err.textContent='两次输入的新密码不一致'; return; }
+  err.textContent='';
+  const res = await api('/auth/password','POST',{old:oldP, new_password:newP});
+  if(res.ok){ alert('密码已修改，请用新密码重新登录'); location.reload(); }
+  else { err.textContent = res.error||'修改失败'; }
+}
+
+function esc(s){
+  return String(s==null?'':s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+
+// ---- 账号管理 ----
+async function loadAccounts(){
+  const res = await api('/api/accounts','GET');
+  if(!res.ok){ log('[账号] 加载账号列表失败'); return; }
+  const accounts = res.accounts||[];
+  currentAccounts = accounts;
+  currentAccountId = res.active_id||'';
+  const active = accounts.find(a=>a.id===currentAccountId);
+  const tip = $('currentAccountTip');
+  if(tip) tip.textContent = '当前账号：'+(active?(active.label||active.name||active.id):'--');
+  renderAccounts(accounts, currentAccountId);
+}
+
+function renderAccounts(accounts, activeId){
+  const tb = $('accountRows');
+  if(!tb) return;
+  if(!accounts.length){
+    tb.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#a0aec0;padding:18px">暂无账号，请点击「+ 添加账号」</td></tr>';
+    return;
+  }
+  tb.innerHTML = '';
+  accounts.forEach(a=>{
+    const tr = document.createElement('tr');
+    if(a.id===activeId) tr.className = 'active-acct';
+    const token = a.token_mask ? esc(a.token_mask) : '<span style="color:#a0aec0">未登录</span>';
+    const vst = verifyState[a.id];
+    const dot = vst===undefined ? '' :
+      '<span title="'+esc(vst.message||'')+'" style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:'+(vst.valid?'#38a169':'#e53e3e')+'"></span>';
+    const times = esc(a.in_time||'-')+'/'+esc(a.out_time||'-');
+    const isActive = (a.id===activeId);
+    const loc = esc(a.location||'-');
+    tr.innerHTML =
+      '<td title="'+esc(a.label||'')+'">'+esc(a.label||'(未命名)')+'</td>'+
+      '<td>'+esc(a.name||'-')+'</td>'+
+      '<td>'+esc(a.phone||'-')+'</td>'+
+      '<td class="acct-token" title="点击验证登录状态" style="cursor:pointer">'+dot+token+'</td>'+
+      '<td>'+times+'</td>'+
+      '<td title="'+loc+'">'+loc+'</td>'+
+      '<td><input type="checkbox" class="acct-enable"></td>'+
+      '<td><span class="acct-status" style="color:'+(a.enabled?'#38a169':'#a0aec0')+'">'+(a.enabled?'启用':'停用')+'</span></td>'+
+      '<td class="acct-ops">'+
+        (isActive?'<button class="sm" disabled>当前</button>':'<button class="sm acct-active">切换</button>')+
+        '<button class="ghost sm acct-rename">改名</button>'+
+        '<button class="ghost sm acct-delete">删除</button>'+
+      '</td>';
+    const tcell = tr.querySelector('.acct-token');
+    if(tcell) tcell.onclick = () => verifyOneAccount(a.id);
+    const cb = tr.querySelector('.acct-enable');
+    cb.checked = !!a.enabled;
+    cb.onchange = () => {
+      // 立即更新状态列，不等后端返回
+      const st = tr.querySelector('.acct-status');
+      if(st){ st.textContent = cb.checked?'启用':'停用'; st.style.color = cb.checked?'#38a169':'#a0aec0'; }
+      toggleEnable(a.id, cb.checked).then(ok=>{ if(!ok){ // 失败回滚
+        cb.checked = !cb.checked;
+        if(st){ st.textContent = cb.checked?'启用':'停用'; st.style.color = cb.checked?'#38a169':'#a0aec0'; }
+      }});
+    };
+    const ab = tr.querySelector('.acct-active');
+    if(ab) ab.onclick = () => setActiveAccount(a.id);
+    tr.querySelector('.acct-rename').onclick = () => renameAccount(a.id, a.label||'');
+    tr.querySelector('.acct-delete').onclick = () => deleteAccount(a.id);
+    tb.appendChild(tr);
+  });
+}
+
+async function addAccount(){
+  const label = prompt('请输入新账号的标签名','');
+  if(label===null) return;
+  if(!String(label).trim()){ alert('标签名不能为空'); return; }
+  const res = await api('/api/accounts/add','POST',{label:label.trim()});
+  if(res.ok){
+    log('[账号] 已添加账号 id='+res.id);
+    // 自动切换到新账号，方便直接去登录页登录（setActiveAccount 内部会调 active 接口）
+    await setActiveAccount(res.id);
+    alert('已添加并切换到新账号，请到「登录与账号」页登录');
+  } else { alert('添加失败'); }
+}
+
+async function deleteAccount(id){
+  if(!confirm('确定删除该账号？删除后不可恢复。')) return;
+  const res = await api('/api/accounts/delete','POST',{id});
+  if(res.ok){ log('[账号] 已删除账号 '+id); await loadAccounts(); }
+  else { alert('删除失败'); }
+}
+
+async function setActiveAccount(id){
+  const res = await api('/api/accounts/active','POST',{id});
+  if(!res.ok){ alert('切换失败'); return; }
+  log('[账号] 已切换当前账号');
+  await loadAccounts();
+  await loadConfig();
+  await fetchProjects();
+  pollWatch();
+}
+
+async function renameAccount(id, oldLabel){
+  const label = prompt('请输入新的标签名', oldLabel||'');
+  if(label===null) return;
+  if(!String(label).trim()){ alert('标签名不能为空'); return; }
+  const res = await api('/api/accounts/label','POST',{id, label:label.trim()});
+  if(res.ok){ log('[账号] 重命名成功'); await loadAccounts(); }
+  else { alert('重命名失败'); }
+}
+
+async function toggleEnable(id, enabled){
+  const res = await api('/api/accounts/enable','POST',{id, enabled:!!enabled});
+  if(res.ok){ log('[账号] 自动打卡已'+(enabled?'开启':'关闭')); return true; }
+  alert('设置失败'); return false;
+}
+async function toggleApprove(id, enabled){
+  const res = await api('/api/accounts/approve','POST',{id, enabled:!!enabled});
+  if(res.ok){ log('[账号] 自动审批已'+(enabled?'开启':'关闭')); return true; }
+  alert('设置失败'); return false;
+}
+async function toggleApproveMaster(enabled){
+  const res = await api('/api/approve/enable','POST',{enabled:!!enabled});
+  if(res.ok){ log('[审批] 总开关已'+(enabled?'开启':'关闭')); }
+  else { alert('设置失败'); }
+}
+
+// ---- 登录状态验证 ----
+async function verifyOneAccount(id){
+  if(!id) return;
+  const res = await api('/api/verify?id='+encodeURIComponent(id),'GET');
+  verifyState[id] = res;
+  log('[验证] '+(res.label||id)+' -> '+(res.valid?'有效':'无效('+(res.code||'')+' '+(res.message||'')+')'));
+  await loadAccounts(); // 刷新表格显示圆点
+}
+async function verifyAll(){
+  log('[验证] 正在验证所有账号登录状态...');
+  const res = await api('/api/verify/all','GET');
+  (res.results||[]).forEach(r=>{
+    verifyState[r.id] = r;
+    log('[验证] '+(r.label||r.id)+' -> '+(r.valid?'有效':'无效('+r.code+' '+(r.message||'')+')'));
+  });
+  await loadAccounts();
+}
+
+function startCountdown(sec){
+  countdown = sec;
+  const btn = $('btnCode');
+  btn.disabled = true;
+  const tick = () => {
+    if(countdown>0){
+      btn.textContent = countdown+'s 后重发';
+      countdown--;
+      setTimeout(tick,1000);
+    } else {
+      btn.textContent='重新发送'; btn.disabled=false;
+    }
+  };
+  tick();
+}
+
+async function sendCode(){
+  if(countdown>0) return;
+  const phone = $('phone').value.trim();
+  if(!phone){ alert('请输入手机号'); return; }
+  log('发送验证码 -> '+phone);
+  const res = await api('/api/send-code','POST',{phone});
+  log('sendLoginCode code='+res.code+' msg='+(res.message||'')+' data='+JSON.stringify(res.data));
+  if(res.ok){ startCountdown(60); }
+  else { alert('发送失败: code='+res.code+'\n'+(res.message||'')); }
+}
+
+async function doLogin(){
+  const phone=$('phone').value.trim(), code=$('smscode').value.trim();
+  if(!phone||!code){ alert('请输入手机号和验证码'); return; }
+  log('登录中 -> '+phone);
+  const res = await api('/api/login','POST',{
+    username:phone, code, cid:$('cid').value.trim(), uuid:$('uuid').value.trim(), id: currentAccountId
+  });
+  if(res.ok){ log('[登录成功] '+res.user.name+' / '+res.user.phone); renderUser(res.user); await loadConfig(); await fetchProjects(); }
+  else { log('[登录失败] code='+res.code+' msg='+res.message); alert('登录失败: code='+res.code+'\n'+(res.message||'')); }
+}
+
+async function setToken(){
+  const token=$('manualToken').value.trim();
+  if(!token){ alert('请输入 token'); return; }
+  const res=await api('/api/manual-token','POST',{token, id: currentAccountId});
+  if(res.ok){ log('token 已设置'); await refreshAccount(); }
+}
+
+function renderUser(u){
+  if(!u) return;
+  $('u_name').value=u.name||''; $('u_phone').value=u.phone||'';
+  $('u_emp').value=u.employee_id||''; $('u_dept').value=u.dept||'';
+  $('u_company').value=u.company||'';
+}
+
+async function refreshAccount(){
+  log('刷新账号信息...');
+  const res=await api('/api/refresh-account','POST',{id: currentAccountId});
+  if(res.ok){ renderUser(res.user); log('[账号信息已刷新] '+res.user.name); }
+  else { log('[刷新失败] code='+res.code+' '+res.message); }
+}
+
+async function fetchProjects(){
+  log('拉取项目列表...');
+  const res=await api('/api/projects','POST',{id: currentAccountId});
+  if(!res.ok){ log('[拉取失败] code='+res.code+' '+res.message); return; }
+  projects=res.projects||[];
+  const sel=$('project_id');
+  // 优先用配置里保存的项目ID；若用户手动选过则用下拉框当前值
+  const savedProject = (sel.value && projects.find(x=>x.id===sel.value)) ? sel.value : savedProjectId;
+  sel.innerHTML='';
+  // 下拉框只显示项目名, 编号和ID放到下方详情区对齐显示
+  projects.forEach(p=>{
+    const o=document.createElement('option');
+    o.value=p.id; o.textContent=(p.name||'').trim();
+    sel.appendChild(o);
+  });
+  log('[项目列表] 共 '+projects.length+' 个');
+  if(projects.length){
+    // 优先选中配置里已保存的项目，没匹配才用第一个
+    const matched=projects.find(x=>x.id===savedProject);
+    sel.value = matched ? savedProject : projects[0].id;
+    onProjectChange();
+    log('[项目选中] '+(sel.selectedOptions[0]?sel.selectedOptions[0].textContent:''));
+  }
+}
+
+function onProjectChange(){
+  const id=$('project_id').value;
+  const p=projects.find(x=>x.id===id);
+  if(!p){ $('projectDetail').style.display='none'; return; }
+  $('projectDetail').style.display='block';
+  $('projDetailText').innerHTML =
+    '<div><b>名称</b><span>'+(p.name||'').trim()+'</span></div>'+
+    '<div><b>编号</b><span>'+(p.no||'-')+'</span></div>'+
+    '<div><b>ID</b><span>'+p.id+'</span></div>';
+  applyProjectMeta(p);
+}
+
+function applyProjectMeta(p){
+  if(p.project_type !== undefined && p.project_type !== null) $('project_type').value=p.project_type;
+  if(p.sow_flag !== undefined && p.sow_flag !== null) $('sow_flag').value=p.sow_flag;
+}
+
+const cfgFields=['attendance_type','project_id','project_type','sow_flag','task_id','clock_in_group',
+  'location_text','latitude','longitude','in_time','out_time','retry','retry_interval',
+  'job_content','deliverables','deliverables_status'];
+let currentHasToken = false;
+let savedProjectId = ''; // 配置里保存的项目ID（下拉框填充前先存这里）
+
+async function loadConfig(){
+  const res=await api('/api/config?id='+encodeURIComponent(currentAccountId||''),'GET');
+  const d=res.config.default||{};
+  cfgFields.forEach(k=>{ if($(k)) $(k).value = d[k]??''; });
+  savedProjectId = d.project_id || ''; // 记住配置里的项目ID，供 fetchProjects 选中
+  const u=res.config.user||{};
+  renderUser(u);
+  $('u_token').value=res.token_mask||'';
+  $('phone').value=u.phone||'';
+  currentHasToken = !!res.has_token;
+  log('配置已载入');
+}
+
+async function saveConfig(){
+  const d={};
+  // 后端是数字类型，必须转成 number，否则 JSON 反序列化会失败
+  const intFields=['attendance_type','project_type','sow_flag','clock_in_group','retry','retry_interval'];
+  const floatFields=['latitude','longitude'];
+  cfgFields.forEach(k=>{
+    if(!$(k)) return;
+    if(intFields.includes(k)){
+      const n = parseInt($(k).value, 10);
+      d[k] = isNaN(n) ? 0 : n;
+    } else if(floatFields.includes(k)){
+      const n = parseFloat($(k).value);
+      d[k] = isNaN(n) ? 0 : n;
+    } else {
+      d[k] = $(k).value;
+    }
+  });
+  const res=await api('/api/config','POST',{id: currentAccountId, default:d});
+  if(res.ok){ log('[保存] 配置已写入 config.json'); alert('配置已保存'); }
+  else { log('[保存失败] '+res.error); }
+}
+
+async function showHistory(){
+  $('histModal').classList.add('show');
+  $('histBody').innerHTML='加载中…';
+  const res=await api('/api/history','GET');
+  const recs=res.records||[];
+  if(!recs.length){ $('histBody').innerHTML='<div style="color:#999;padding:14px">暂无打卡记录。</div>'; return; }
+  $('histBody').innerHTML=recs.map(r=>{
+    const ok = (r.status||'OK').indexOf('OK')===0;
+    const sc = ok?'#38a169':'#e53e3e';
+    const st = esc(r.status||'OK');
+    return '<div class="hist-row"><span class="ht">'+esc(r.time)+'</span>'+
+      '<span class="hw" title="'+esc(r.who||'')+'">'+esc(r.who||r.account_id)+'</span>'+
+      '<span class="hk">'+esc(r.label)+'</span>'+
+      '<span class="hs" style="color:'+sc+'" title="'+st+'">'+st+'</span>'+
+      '<span class="hid" title="'+esc(r.account_id)+'">'+esc(r.account_id)+'</span></div>';
+  }).join('');
+}
+function closeHistory(){ $('histModal').classList.remove('show'); }
+
+async function doStatus(){
+  log('查看今日打卡状态...');
+  const res=await api('/api/status','POST',{id: currentAccountId});
+  if(!res.ok){ log('[状态失败] code='+res.code+' '+res.message); return; }
+  let days=res.days||[];
+  if(!days.length){ log('(无打卡数据)'); return; }
+  // 默认只看今天；勾选"显示全部"才列出服务端返回的所有考勤日
+  const today = new Date().toLocaleDateString('sv-SE'); // yyyy-MM-dd
+  const showAll = $('showAllDays') && $('showAllDays').checked;
+  const todayDays = days.filter(d => d.date === today);
+  if(!showAll && todayDays.length){ days = todayDays; }
+  const lines=[];
+  const val = v => (v==null||v==='') ? '-' : String(v);
+  days.forEach(day=>{
+    const rule=day.rule||{};
+    const win = (rule.startTime||'-')+' ~ '+(rule.endTime||'-');
+    lines.push('┌ 日期 '+val(day.date)+'  结论='+val(day.attendanceConclusion)+'  缺卡='+val(day.missingCount)+'  窗口='+win);
+    const recs=[];
+    (day.data||[]).forEach(blk=>(blk.list||[]).forEach(it=>recs.push(it)));
+    if(!recs.length){
+      lines.push('│   (当日无打卡记录)');
+    } else {
+      lines.push('│   '+padEndCN('类型',8)+padEndCN('时间',12)+padEndCN('项目',24)+'补卡');
+      recs.forEach(it=>{
+        const kind = it.clockInType===0 ? '上班' : (it.clockInType===1 ? '下班' : val(it.clockInType));
+        lines.push('│   '+padEndCN(kind,8)+padEndCN(val(it.clockInTime),12)+padEndCN(val(it.projectName).slice(0,22),24)+val(it.isSupplement));
+      });
+    }
+    lines.push('└');
+  });
+  logBlock(lines);
+}
+
+async function doPunch(kind){
+  const live=!$('dryRun').checked;
+  const body={kind, live, force:$('force').checked, id: currentAccountId};
+  log((live?'[真实打卡] ':'[演练] ')+(kind==='in'?'签到':'签退'));
+  const res=await api('/api/punch','POST',body);
+  if(res.dry){ log('[dry-run] 请求体: '+JSON.stringify(res.payload)); return; }
+  if(res.ok){ log('[成功] '+JSON.stringify(res.data)); }
+  else { log('[失败] code='+res.code+' msg='+res.message); }
+}
+
+// ---- 自动打卡守护 ----
+let watchTimer = null;
+function renderWatch(res){
+  if(!res) return;
+  const badge=$('watchBadge');
+  badge.textContent = res.running ? '运行中' : '未运行';
+  badge.style.background = res.running ? '#38a169' : '#ebf8ff';
+  badge.style.color = res.running ? '#fff' : '#2b6cb0';
+  $('watchLog').textContent = (res.logs&&res.logs.length)
+    ? res.logs.join('\n')+'\n'
+    : '守护日志：尚未启动。\n';
+  $('watchLog').scrollTop = $('watchLog').scrollHeight;
+  // 单次任务：现在是数组，支持多个并行
+  const jobs = res.once || [];
+  const ob = $('onceBadge');
+  if(jobs.length){
+    ob.textContent=jobs.length+' 个'; ob.style.background='#dd6b20'; ob.style.color='#fff';
+    $('onceInfo').innerHTML = jobs.map(j=>{
+      const k=j.kind==='in'?'签到':'签退';
+      return '<div style="padding:3px 0">'+esc(j.who||j.account_id)+' · '+esc(j.date)+' '+esc(j.at)+' '+k+
+        ' · 延迟'+(j.rand_off||0)+'s <button class="ghost sm" style="margin-left:8px;padding:0 7px;height:22px" onclick="onceCancel(\''+esc(j.id)+'\')">取消</button></div>';
+    }).join('');
+  } else {
+    ob.textContent='无'; ob.style.background='#ebf8ff'; ob.style.color='#2b6cb0';
+    $('onceInfo').textContent='当前无单次任务。';
+  }
+}
+async function onceStart(){
+  const kind=$('onceKind').value, at=$('onceAt').value.trim(), date=$('onceDate').value.trim();
+  if(!at){ alert('请选择时刻'); return; }
+  const res=await api('/api/once/start','POST',{kind, at, date, id: currentAccountId});
+  if(res.ok){ log('[单次] '+res.msg); } else { log('[单次失败] '+res.error); alert(res.error); }
+  pollWatch();
+}
+async function onceCancel(jobId){
+  const body = jobId ? {id:jobId} : {};
+  const res=await api('/api/once/cancel','POST',body);
+  if(res.ok){ log('[单次] '+res.msg); }
+  pollWatch();
+}
+
+// ---- 位置查询 ----
+async function searchPlace(){
+  const kw=$('placeKw').value.trim();
+  if(!kw){ alert('请输入地点关键字'); return; }
+  const city=$('placeCity').value.trim();
+  const box=$('placeResults');
+  box.style.display='block';
+  box.innerHTML='<div class="place-item">搜索中…</div>';
+  const q='/api/place/search?kw='+encodeURIComponent(kw)+(city?'&city='+encodeURIComponent(city):'');
+  const res=await api(q,'GET');
+  if(!res.ok){ box.innerHTML='<div class="place-item">查询失败: '+(res.error||'')+'</div>'; return; }
+  const list=res.results||[];
+  if(!list.length){ box.innerHTML='<div class="place-item">未找到结果</div>'; return; }
+  box.innerHTML='';
+  list.forEach(p=>{
+    const d=document.createElement('div');
+    d.className='place-item';
+    d.innerHTML='<span class="pname">'+p.name+'</span>'+
+      '<span class="paddr">'+p.addr+'</span>'+
+      '<span class="pcoord">'+p.lat+', '+p.lng+'</span>';
+    d.onclick=()=>pickPlace(p);
+    box.appendChild(d);
+  });
+  log('[位置] 找到 '+list.length+' 个结果');
+}
+function pickPlace(p){
+  $('location_text').value=p.addr||p.name;
+  $('latitude').value=p.lat;
+  $('longitude').value=p.lng;
+  log('[位置] 已填入: '+p.name+' ('+p.lat+', '+p.lng+')');
+}
+
+async function pollWatch(){
+  const res=await api('/api/watch/status','GET');
+  renderWatch(res);
+  // 守护发现的token失效 → 同步到账号表的红点提示
+  if(res.invalid && Object.keys(res.invalid).length){
+    let changed=false;
+    Object.keys(res.invalid).forEach(id=>{
+      if(!verifyState[id] || verifyState[id].valid){
+        verifyState[id]={valid:false, code:9005, message:res.invalid[id]};
+        changed=true;
+      }
+    });
+    if(changed) renderAccounts(currentAccounts, currentAccountId);
+  }
+  // 审批状态
+  try{
+    const ar = await api('/api/approve/status','GET');
+    renderApprove(ar);
+  }catch(e){}
+}
+async function loadApproveDone(){
+  const box = $('approveDoneList');
+  if(!box) return;
+  box.textContent = '加载中…';
+  const res = await api('/api/approve/done','GET');
+  if(!res.ok){ box.textContent='加载失败'; return; }
+  const recs = res.records||[];
+  if(!recs.length){ box.textContent='暂无已办记录。'; return; }
+  box.innerHTML = recs.map(r=>
+    '<div style="padding:4px 0;border-bottom:1px solid #edf0f4">'+
+      '<span style="color:#4a90e2">●</span> '+esc(r.account||'')+' · '+esc(r.who||'')+' · '+esc(r.title||'')+
+      ' · <span style="color:#999">'+esc(r.create_time||'')+'</span>'+
+      (r.status_name?' <span style="color:#38a169">'+esc(r.status_name)+'</span>':'')+
+    '</div>').join('');
+}
+function renderApproveAccounts(){
+  const tb = $('approveAccounts');
+  if(!tb) return;
+  const accounts = currentAccounts||[];
+  const cnt = $('approveAcctCount');
+  if(cnt) cnt.textContent = accounts.filter(a=>a.approve_enabled).length+' 个已启用';
+  if(!accounts.length){ tb.innerHTML='<tr><td colspan="5" style="text-align:center;color:#a0aec0;padding:18px">暂无账号</td></tr>'; return; }
+  tb.innerHTML = '';
+  accounts.forEach(a=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td title="'+esc(a.label||'')+'">'+esc(a.label||'(未命名)')+'</td>'+
+      '<td>'+esc(a.name||'-')+'</td>'+
+      '<td>'+esc(a.phone||'-')+'</td>'+
+      '<td style="text-align:center"><input type="checkbox" class="apr-acct-cb"></td>'+
+      '<td>'+(!a.token_mask?'<span style="color:#a0aec0">未登录</span>':'<span style="color:#38a169">已登录</span>')+'</td>';
+    const cb = tr.querySelector('.apr-acct-cb');
+    cb.checked = !!a.approve_enabled;
+    cb.onchange = () => {
+      toggleApprove(a.id, cb.checked).then(ok=>{
+        if(!ok){ cb.checked = !cb.checked; return; }
+        a.approve_enabled = cb.checked;
+        if(cnt) cnt.textContent = accounts.filter(x=>x.approve_enabled).length+' 个已启用';
+      });
+    };
+    tb.appendChild(tr);
+  });
+}
+async function refreshApproveStatus(){
+  const res = await api('/api/approve/status','GET');
+  if(res.ok){ renderApprove(res); log('[审批] 队列已刷新'); }
+}
+async function scanApproveNow(){
+  log('[审批] 立即扫描中...');
+  const res = await api('/api/approve/scan','POST',{});
+  if(res.ok){ renderApprove(res.status); log('[审批] 扫描完成'); }
+  else { log('[审批] 扫描失败'); }
+}
+function renderApprove(ar){
+  const badge = $('approveBadge');
+  const info = $('approveInfo');
+  if(!badge || !info) return;
+  // 总开关状态（仅当用户没在操作时更新，避免打断点击）
+  const master = $('approveMaster');
+  if(master && document.activeElement !== master){ master.checked = !!ar.enabled; }
+
+  const jobs = (ar&&ar.jobs)||[];
+  const pending = jobs.filter(j=>j.status==='pending');
+  badge.textContent = '待审批 '+pending.length;
+  if(!jobs.length){ info.textContent='当前无待审批任务。'; } else {
+    const accName = id => { const a=(currentAccounts||[]).find(x=>x.id===id); return a?(a.label||a.name||id):id; };
+    const lines = jobs.map(j=>{
+      const st = j.status==='done'?'已通过':j.status==='failed'?'放弃(未拒绝)':('计划 '+new Date(j.approve_at*1000).toLocaleString('zh-CN',{hour12:false}));
+      const color = j.status==='done'?'#38a169':j.status==='failed'?'#e53e3e':'#4a90e2';
+      return '<div style="padding:4px 0;border-bottom:1px solid #edf0f4">'+
+        '<span style="color:'+color+'">●</span> '+esc(accName(j.account_id))+' · '+esc(j.title||'(无标题)')+
+        ' · <span style="color:#666">'+esc(st)+'</span>'+
+        (j.msg?' <span style="color:#999">('+esc(j.msg)+')</span>':'')+'</div>';
+    });
+    info.innerHTML = lines.join('');
+  }
+  // 审批日志
+  const logBox = $('approveLog');
+  if(logBox){
+    const logs = (ar&&ar.logs)||[];
+    logBox.textContent = logs.length ? logs.join('\n')+'\n' : '尚无审批记录。\n';
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+  renderApproveAccounts();
+}
+async function watchStart(){
+  const res=await api('/api/watch/start','POST',{});
+  if(res.ok){ log('[守护] '+res.msg); pollWatch(); }
+}
+async function watchStop(){
+  const res=await api('/api/watch/stop','POST',{});
+  if(res.ok){ log('[守护] '+res.msg); pollWatch(); }
+}
+
+// 初始化
+(function initOnceDate(){
+  const d = new Date();
+  $('onceDate').value = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+})();
+async function loadFeishu(){
+  const res = await api('/api/feishu/get','GET');
+  if(!res.ok) return;
+  $('feishuWebhook').value = res.webhook||'';
+  $('feishuSecret').value = res.secret||'';
+  $('feishuNotify').checked = !!res.notify;
+}
+async function saveFeishu(){
+  const res = await api('/api/feishu/save','POST',{
+    webhook:$('feishuWebhook').value.trim(),
+    secret:$('feishuSecret').value.trim(),
+    notify:$('feishuNotify').checked
+  });
+  if(res.ok){ log('[飞书] 通知设置已保存'); alert('已保存'); } else { log('[飞书] 保存失败'); }
+}
+async function testFeishu(){
+  const res = await api('/api/feishu/test','POST',{
+    webhook:$('feishuWebhook').value.trim(),
+    secret:$('feishuSecret').value.trim()
+  });
+  if(res.ok){ log('[飞书] 测试消息已发送'); alert('测试消息已发送，请查看飞书群'); }
+  else { log('[飞书] 测试发送失败: '+(res.error||'')); alert('发送失败: '+(res.error||'请检查 webhook 和密钥')); }
+}
+
+let appInited = false;
+async function initApp(){
+  if(appInited) return;
+  appInited = true;
+  await loadAccounts();
+  await loadFeishu();
+  await loadConfig();
+  // 配置里账号信息为空但有 token 时，自动向服务端刷新一次
+  if($('u_name').value==='' && currentHasToken){
+    await refreshAccount();
+    await loadConfig();
+  }
+  // 自动拉取项目列表，选中配置里已保存的项目（无需手动点拉取）
+  if(currentHasToken){ await fetchProjects(); }
+  // 启动时加载一次已办审批记录（后续仅在手动点刷新时再加载）
+  loadApproveDone();
+  pollWatch();
+  watchTimer = setInterval(pollWatch, 3000);
+}
+// 页面加载：先探测是否已认证
+(async function boot(){
+  try{
+    const r = await fetch('/api/accounts',{method:'GET'});
+    if(r.status===401){ showAuth(); return; }
+    // 已登录
+    $('authMask').classList.add('hide');
+    await initApp();
+  }catch(e){ showAuth(); }
+})();
+</script>
+</body>
+</html>
