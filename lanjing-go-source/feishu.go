@@ -10,11 +10,53 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 )
 
 // 飞书自定义机器人通知
 var feishuClient = &http.Client{Timeout: 10 * time.Second}
+
+// 项目ID→名称缓存（handleProjects 拉取项目时填充，飞书通知里显示项目名）
+var projectNameMu sync.RWMutex
+var projectNames = map[string]string{}
+
+func rememberProjects(projects []map[string]string) {
+	projectNameMu.Lock()
+	defer projectNameMu.Unlock()
+	for _, p := range projects {
+		if p["id"] != "" && p["name"] != "" {
+			projectNames[p["id"]] = p["name"]
+		}
+	}
+}
+
+// projectNameOf 返回项目名，未缓存则回退为项目ID（空则返回空）
+func projectNameOf(id string) string {
+	if id == "" {
+		return ""
+	}
+	projectNameMu.RLock()
+	name := projectNames[id]
+	projectNameMu.RUnlock()
+	if name != "" {
+		return name
+	}
+	return id
+}
+
+// projectLine 生成通知里的项目行（日常打卡返回空字符串）
+// 优先用配置里存的 project_name，没有再查内存缓存，最后回退项目ID
+func projectLine(c Config) string {
+	if c.Default.AttendanceType != 1 || c.Default.ProjectID == "" {
+		return ""
+	}
+	name := c.Default.ProjectName
+	if name == "" {
+		name = projectNameOf(c.Default.ProjectID)
+	}
+	return "项目：" + name + "\n"
+}
 
 // genFeishuSign 生成飞书签名
 // 官方算法: stringToSign = timestamp + "\n" + secret

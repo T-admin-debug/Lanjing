@@ -27,6 +27,7 @@ type UserInfo struct {
 type Defaults struct {
 	AttendanceType    int     `json:"attendance_type"`
 	ProjectID         string  `json:"project_id"`
+	ProjectName       string  `json:"project_name"`  // 项目名称（选项目时自动写入，飞书通知用）
 	ProjectType       int     `json:"project_type"`
 	SowFlag           int     `json:"sow_flag"`
 	TaskID            string  `json:"task_id"`
@@ -451,7 +452,9 @@ func handleProjects(w http.ResponseWriter, r *http.Request) {
 			"message": resp.Message})
 		return
 	}
-	writeJSON(w, map[string]interface{}{"ok": true, "projects": parseProjects(resp.Payload)})
+	projects := parseProjects(resp.Payload)
+	rememberProjects(projects) // 缓存项目ID→名称，供飞书通知显示项目名
+	writeJSON(w, map[string]interface{}{"ok": true, "projects": projects})
 }
 
 func handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -505,7 +508,7 @@ func handlePunch(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		appendPunchLog(a.ID, who, req.Kind, "ERR "+err.Error())
-		sendFeishu("❌ 打卡失败（手动·网络）", "账号："+who+"\n类型："+label+"\n原因："+err.Error()+"\n时间："+time.Now().Format("2006-01-02 15:04:05"))
+		sendFeishu("❌ 打卡失败（手动·网络）", "账号："+who+"\n"+projectLine(c)+"类型："+label+"\n原因："+err.Error()+"\n时间："+time.Now().Format("2006-01-02 15:04:05"))
 		apiErr(w, err.Error())
 		return
 	}
@@ -516,7 +519,7 @@ func handlePunch(w http.ResponseWriter, r *http.Request) {
 		watcher.mu.Lock()
 		watcher.done[wkey(a.ID, day, req.Kind)] = true
 		watcher.mu.Unlock()
-		sendFeishu("✅ 打卡成功（手动）", "账号："+who+"\n类型："+label+"\n时间："+time.Now().Format("2006-01-02 15:04:05"))
+		sendFeishu("✅ 打卡成功（手动）", "账号："+who+"\n"+projectLine(c)+"类型："+label+"\n时间："+time.Now().Format("2006-01-02 15:04:05"))
 	} else {
 		msg := resp.Message
 		if msg == "" {
@@ -525,7 +528,7 @@ func handlePunch(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		appendPunchLog(a.ID, who, req.Kind, "FAIL "+fmt.Sprint(resp.Code)+" "+msg)
-		sendFeishu("❌ 打卡失败（手动）", "账号："+who+"\n类型："+label+"\n原因："+fmt.Sprint(resp.Code)+" "+msg+"\n时间："+time.Now().Format("2006-01-02 15:04:05"))
+		sendFeishu("❌ 打卡失败（手动）", "账号："+who+"\n"+projectLine(c)+"类型："+label+"\n原因："+fmt.Sprint(resp.Code)+" "+msg+"\n时间："+time.Now().Format("2006-01-02 15:04:05"))
 	}
 	writeJSON(w, map[string]interface{}{"ok": resp.Code == 1, "code": resp.Code,
 		"message": resp.Message, "data": resp.Payload, "payload": payload})
@@ -621,7 +624,8 @@ func main() {
 	loadAccounts()
 	loadDNSCache()   // 加载 DNS IP 缓存（DNS失败兜底）
 	restoreRuntime()    // 恢复守护开关和单次任务
-	startApproveLoop()  // 审批守护独立常驻（不受自动打卡开关影响）
+	startApproveLoop() // 审批守护独立常驻（不受自动打卡开关影响）
+	safeGo("autoVerify", func() { autoVerifyLoop(approveStopCh) }) // token验证独立常驻（按早/晚时间窗随机验证）
 
 	// 认证接口（无需登录）
 	http.HandleFunc("/auth/login", handleAuthLogin)

@@ -154,7 +154,7 @@ func tryPunch(accountID, kind string, c Config) {
 		}
 		watcher.logf("[%s] %s 请求失败: %v", who, label, err)
 		appendPunchLog(accountID, who, kind, "ERR "+err.Error())
-		sendFeishu("❌ 打卡失败（网络）", "账号："+who+"\n类型："+label+"\n原因："+err.Error()+"\n时间："+time.Now().Format("2006-01-02 15:04:05"))
+		sendFeishu("❌ 打卡失败（网络）", "账号："+who+"\n"+projectLine(c)+"类型："+label+"\n原因："+err.Error()+"\n时间："+time.Now().Format("2006-01-02 15:04:05"))
 		return
 	}
 	if resp.Code == 1 {
@@ -169,7 +169,7 @@ func tryPunch(accountID, kind string, c Config) {
 		clearTokenInvalid(accountID)
 		watcher.logf("[✓] %s %s 成功", who, label)
 		appendPunchLog(accountID, who, kind, "OK")
-		sendFeishu("✅ 打卡成功", "账号："+who+"\n类型："+label+"\n时间："+time.Now().Format("2006-01-02 15:04:05"))
+		sendFeishu("✅ 打卡成功", "账号："+who+"\n"+projectLine(c)+"类型："+label+"\n时间："+time.Now().Format("2006-01-02 15:04:05"))
 	} else {
 		msg := resp.Message
 		if msg == "" {
@@ -181,11 +181,11 @@ func tryPunch(accountID, kind string, c Config) {
 			markTokenInvalid(accountID, "token失效(9005)")
 			watcher.logf("[%s] %s token已失效！请重新登录", who, label)
 			appendPunchLog(accountID, who, kind, "FAIL 9005 token失效")
-			sendFeishu("❌ 打卡失败", "账号："+who+"\n类型："+label+"\n原因：token已失效(9005)，请重新登录\n时间："+time.Now().Format("2006-01-02 15:04:05"))
+			sendFeishu("❌ 打卡失败", "账号："+who+"\n"+projectLine(c)+"类型："+label+"\n原因：token已失效(9005)，请重新登录\n时间："+time.Now().Format("2006-01-02 15:04:05"))
 		} else {
 			watcher.logf("[%s] %s 失败 code=%s msg=%s", who, label, fmt.Sprint(resp.Code), msg)
 			appendPunchLog(accountID, who, kind, "FAIL "+fmt.Sprint(resp.Code)+" "+msg)
-			sendFeishu("❌ 打卡失败", "账号："+who+"\n类型："+label+"\n原因："+fmt.Sprint(resp.Code)+" "+msg+"\n时间："+time.Now().Format("2006-01-02 15:04:05"))
+			sendFeishu("❌ 打卡失败", "账号："+who+"\n"+projectLine(c)+"类型："+label+"\n原因："+fmt.Sprint(resp.Code)+" "+msg+"\n时间："+time.Now().Format("2006-01-02 15:04:05"))
 		}
 	}
 }
@@ -243,7 +243,8 @@ func loadDoneFromLog() {
 	}
 }
 
-// 每 12 小时自动验证所有账号 token（只读 getLoginInfo，失效会标红点）
+// 自动验证账号 token：每天两次，在 9:00-11:00 和 20:00-22:00 内各随机选一个时刻。
+// 随机偏移按"日期+时段"确定性生成，重启后时刻不变，且每天每时段只验证一次。
 func autoVerifyLoop(stop <-chan struct{}) {
 	verifyAllAccounts := func() {
 		acctMu.Lock()
@@ -268,19 +269,44 @@ func autoVerifyLoop(stop <-chan struct{}) {
 		}
 	}
 
-	// 启动后 5 秒先验证一次，之后每 12 小时
-	first := time.NewTimer(5 * time.Second)
-	defer first.Stop()
-	ticker := time.NewTicker(12 * time.Hour)
+	watcher.logf("[自动验证] 每日 9:00-11:00 / 20:00-22:00 各随机时刻验证一次")
+	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
+	verified := map[string]bool{} // "日期-时段" -> 已验证
 	for {
 		select {
 		case <-stop:
 			return
-		case <-first.C:
-			verifyAllAccounts()
 		case <-ticker.C:
-			verifyAllAccounts()
+			now := time.Now()
+			dateKey := now.Format("2006-01-02")
+			// 两个时段：morning 起点9点、evening 起点20点，各2小时窗口
+			for _, slot := range []struct {
+				name  string
+				start int // 起始小时
+			}{{"am", 9}, {"pm", 20}} {
+				key := dateKey + "-" + slot.name
+				if verified[key] {
+					continue
+				}
+				// 用日期+时段做种子，确定性生成 0~7199 秒偏移（2小时=7200秒）
+				year, month, day := now.Date()
+				h := int64(year)*10000 + int64(month)*100 + int64(day) + int64(slot.start)*1000000
+				r := rand.New(rand.NewSource(h))
+				off := r.Intn(7200)
+				targetSec := slot.start*3600 + off
+				curSec := now.Hour()*3600 + now.Minute()*60 + now.Second()
+				if curSec >= targetSec && curSec < targetSec+60 { // 命中该分钟的30秒 tick
+					verified[key] = true
+					verifyAllAccounts()
+				}
+			}
+			// 清理过期记录（只保留今天）
+			for k := range verified {
+				if !strings.HasPrefix(k, dateKey) {
+					delete(verified, k)
+				}
+			}
 		}
 	}
 }
@@ -438,7 +464,6 @@ func handleWatchStart(w http.ResponseWriter, r *http.Request) {
 	stop := watcher.stopCh
 	watcher.mu.Unlock()
 	safeGo("watchLoop", func(){ watchLoop(stop) })
-	safeGo("autoVerify", func(){ autoVerifyLoop(stop) })
 	saveRuntimeState()
 	writeJSON(w, map[string]interface{}{"ok": true, "msg": "守护已启动"})
 }
@@ -533,7 +558,7 @@ func doOncePunch(accountID, kind string, c Config) (bool, string) {
 		if kind == "out" {
 			label = "签退(下班)"
 		}
-		sendFeishu("✅ 打卡成功（单次）", "账号："+who+"\n类型："+label+"\n时间："+time.Now().Format("2006-01-02 15:04:05"))
+		sendFeishu("✅ 打卡成功（单次）", "账号："+who+"\n"+projectLine(c)+"类型："+label+"\n时间："+time.Now().Format("2006-01-02 15:04:05"))
 		return true, label + " 成功"
 	}
 	msg := resp.Message

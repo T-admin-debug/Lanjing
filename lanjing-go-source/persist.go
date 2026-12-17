@@ -108,7 +108,6 @@ func restoreRuntime() {
 		watcher.mu.Unlock()
 		loadDoneFromLog()
 		safeGo("watchLoop", func(){ watchLoop(stop) })
-		safeGo("autoVerify", func(){ autoVerifyLoop(stop) })
 	}
 
 	// 恢复审批队列（独立于守护开关，程序启动时总是恢复）
